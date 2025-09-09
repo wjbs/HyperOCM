@@ -18,3 +18,14 @@
 
  (depends
    (coq (>= 8.20))))
+
+
+(package
+ (name coq-hyperocm-examples)
+ (synopsis "")
+ (description ""
+ )
+
+ (depends
+   (coq (>= 8.20))
+   (coq-hyperocm (>= 0))))

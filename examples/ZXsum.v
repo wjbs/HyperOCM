@@ -195,6 +195,7 @@ Proof.
 Qed.
 
 Require stdpp.fin.
+Require stdpp.vector.
 Import Modulus.
 
 
@@ -506,7 +507,7 @@ Proof.
 Qed.
 
 Lemma csum_vec_0 f : 
-  ∑ v : 0, f v = f (Vector.nil _).
+  ∑ v : 0, f v = f []%vector.
 Proof.
   reflexivity.
 Qed.
@@ -792,7 +793,7 @@ Qed.
 
 
 
-From VyZX Require Import CoreData.
+From VyZX Require Import CoreRules.
 
 Lemma Z_semantics_alt n m α i j : 
   Z_semantics n m α i j = 
@@ -1006,14 +1007,987 @@ Proof.
     congruence.
 Qed.
 
+Lemma zx_prop_by_tensor_eq {n m} (zx zx' : ZX n m) : 
+  (forall i j, 
+    tensor_of_ZX zx i j = tensor_of_ZX zx' i j) ->
+  zx ∝= zx'.
+Proof.
+  intros Hzx.
+  hnf.
+  rewrite <- 2 matrix_of_tensor_of_ZX.
+  prep_matrix_equivalence.
+  unfold matrix_of_tensor.
+  rewrite 2 make_WF_equiv.
+  intros i' j' Hi' Hj'.
+  rewrite Hzx.
+  reflexivity.
+Qed.
 
 
 
+Lemma tensor_of_n_wire n : 
+  tensor_of_ZX (n_wire n) = id_tensor n.
+Proof.
+  induction n; [reflexivity|].
+  cbn.
+  unfold n_wire in IHn. 
+  rewrite IHn.
+  prep_matrix_equality.
+  unfold stack_tensor.
+  destruct x as [b x] using vector.vec_S_inv.
+  destruct y as [c y] using vector.vec_S_inv.
+  unfold id_tensor.
+  cbn.
+  rewrite Kronecker.if_mult_and, andb_true_r.
+  reflexivity.
+Qed.
+
+(* Arguments id_tensor _ _ _ /. *)
+Arguments compose_tensor _ _ _ _ /.
+Arguments stack_tensor _ _ _ _ /.
+(* Arguments H_tensor _ _ /. *)
+(* Arguments cap_tensor _ _ /.
+Arguments cup_tensor _ _ /. *)
+Arguments Z_tensor _ _ _ _ _ /.
+Arguments X_tensor _ _ _ _ _ /.
+(* Arguments swap_tensor _ _ /. *)
+
+Lemma csum_bool_if_eqb_times b c : 
+  ∑ b', (if eqb b' b then C1 else 0) * c b' = 
+  c b.
+Proof.
+  rewrite csum_bool_def.
+  destruct b; cbn; lca.
+Qed.
+
+Lemma csum_bool_if_eqb_r_times b c : 
+  ∑ b', (if eqb b b' then C1 else 0) * c b' = 
+  c b.
+Proof.
+  rewrite csum_bool_def.
+  destruct b; cbn; lca.
+Qed.
+
+Lemma csum_bool_if_eqb_times_r b c : 
+  ∑ b', c b' * (if eqb b' b then C1 else 0) = 
+  c b.
+Proof.
+  setoid_rewrite Cmult_comm.
+  apply csum_bool_if_eqb_times.
+Qed.
+
+Lemma csum_bool_if_eqb_r_times_r b c : 
+  ∑ b', c b' * (if eqb b b' then C1 else 0) = 
+  c b.
+Proof.
+  setoid_rewrite Cmult_comm.
+  apply csum_bool_if_eqb_r_times.
+Qed.
+
+Lemma forall_nat_lt_iff_forall_bits n P : 
+  (forall i, (i < 2 ^ n)%nat -> P i) <->
+  forall (b : Vector.t bool n), P (bits_to_nat b).
+Proof.
+  split.
+  - intros HP b.
+    apply HP, funbool_to_nat_bound.
+  - intros HP i Hi.
+    rewrite <- (nat_to_bits_to_nat n i Hi).
+    auto.
+Qed.
+
+Lemma vector_eqb_reflect {A} (aeq : A -> A -> bool) {n} (u v : Vector.t A n) : 
+  (forall a b, reflect (a = b) (aeq a b)) ->
+  reflect (u = v) (Vector.eqb A aeq u v).
+Proof.
+  intros HB.
+  apply iff_reflect.
+  symmetry.
+  apply Vector.eqb_eq.
+  intros.
+  symmetry. 
+  apply reflect_iff.
+  auto.
+Qed.
+
+#[export] Hint Resolve vector_eqb_reflect eqb_spec : bdestruct.
+
+Lemma csum_vec_if_eqb_times {n} b c : 
+  ∑ b' : n , (if Vector.eqb bool eqb b' b then C1 else 0) * c b' = 
+  c b.
+Proof.
+  rewrite csum_vec_eq_bigsum.
+  apply big_sum_unique.
+  exists (bits_to_nat b).
+  split; [apply funbool_to_nat_bound|].
+  rewrite bits_to_nat_to_bits.
+  bdestruct (Vector.eqb bool eqb b b); [|easy].
+  split; [lca|].
+  intros i Hi Hib.
+  rewrite if_false; [lca|].
+  bdestruct (Vector.eqb bool eqb (nat_to_bits n i) b); [|easy].
+  subst.
+  now rewrite (nat_to_bits_to_nat  _ _ Hi) in *.
+Qed.
+
+Lemma csum_vec_if_eqb_r_times {n} b c : 
+  ∑ b' : n , (if Vector.eqb bool eqb b b' then C1 else 0) * c b' = 
+  c b.
+Proof.
+  rewrite <- csum_vec_if_eqb_times.
+  apply csum_ext.
+  intros b'.
+  bdestruct (Vector.eqb bool eqb b b');
+  bdestruct (Vector.eqb bool eqb b' b); congruence.
+Qed.
+
+
+Lemma csum_vec_if_eqb_times_r {n} b c : 
+  ∑ b' : n , c b' * (if Vector.eqb bool eqb b' b then C1 else 0) = 
+  c b.
+Proof.
+  setoid_rewrite Cmult_comm.
+  apply csum_vec_if_eqb_times.
+Qed.
+
+Lemma csum_vec_if_eqb_r_times_r {n} b c : 
+  ∑ b' : n , c b' * (if Vector.eqb bool eqb b b' then C1 else 0) = 
+  c b.
+Proof.
+  setoid_rewrite Cmult_comm.
+  apply csum_vec_if_eqb_r_times.
+Qed.
+
+#[export]
+Hint Rewrite
+  csum_bool_if_eqb_times
+  csum_bool_if_eqb_times_r
+  csum_bool_if_eqb_r_times
+  csum_bool_if_eqb_r_times_r
+  @csum_vec_if_eqb_times
+  @csum_vec_if_eqb_times_r
+  @csum_vec_if_eqb_r_times
+  @csum_vec_if_eqb_r_times_r : cleanup_csum_db.
 
 
 
-(* Definition transpose  *)
+Bind Scope vector_scope with Vector.t.
+Notation "x ++ y" := (Vector.append x%vector y%vector) : vector_scope.
+Notation "x :: y" := (Vector.cons x%vector y%vector) : vector_scope.
 
+Lemma spider_idemp {n m} p (bs : Vector.t bool n) (cs : Vector.t bool m) : 
+  zsp p (bs ++ bs ++ cs) = zsp p (bs ++ cs).
+Proof.
+  squash_spiders.
+Qed.
+
+Lemma spider_idemp_head {m} p b (cs : Vector.t bool m) : 
+  zsp p (b :: b :: cs) = zsp p (b :: cs).
+Proof.
+  squash_spiders.
+Qed.
+
+Notation veqb := (Vector.eqb bool eqb).
+
+Lemma vector_eqb_bool_comm {n m} (b : Vector.t bool n) (c : Vector.t bool m) : 
+  veqb b c = veqb c b.
+Proof.
+  revert m c;
+  induction b as [|hb]; intros m c.
+  - now destruct c.
+  - destruct c as [|hc]; [easy|].
+    cbn.
+    rewrite IHb.
+    f_equal.
+    now destruct hb, hc.
+Qed.
+
+Require Import Ltac2.Ltac2.
+Set Default Proof Mode "Classic".
+
+(* Rather hacky way to see if [x] is used in [c]. *)
+Ltac2 var_free_in (x : ident) (c : constr) : bool :=
+  Ident.equal x (Fresh.fresh (Fresh.Free.of_constr c) x).
+
+Ltac2 rec get_cmult_factors (c : constr) : constr list :=
+  match! c with 
+  | Cmult ?d ?e => List.append (get_cmult_factors d) (get_cmult_factors e)
+  | C1 => []
+  | _ => [c]
+  end.
+
+(* Get factors (wrt [Cmult]) independent and dependent of, respectively, 
+  the section variable [x] *)
+Ltac2 get_indep_dep_factors (x : ident) (c : constr) : (constr list) * (constr list) :=
+  List.fold_right (fun d (indep, dep) => 
+    if var_free_in x d then (d :: indep, dep)
+      else (indep, d :: dep)) (get_cmult_factors c) ([], []).
+
+Import Constr.
+
+(* Wraps a term in a function, abstracting over the given 
+  variables. Assumes the term is closed, i.e. has no [Rel] subterms. *)
+Ltac2 mkLam (vartypes : (ident * constr) list) (body : constr) : constr :=
+  (* We need the _innermost_ function call to be the _lowest_ relative index, 
+    so we need to reverse before we substitute [Rel]s for the [Var]s.  *)
+  let closed_body := Constr.Unsafe.closenl (List.rev_map fst vartypes) 1 body in 
+  (* Then, we wrap it in the appropriate [Lambda] calls *)
+  List.fold_right (fun (var_name, type) body => 
+    Constr.Unsafe.make (Constr.Unsafe.Lambda (Constr.Binder.make (Some var_name) type) body))
+    vartypes closed_body.
+
+Require Import ListExtra.
+
+Ltac2 has_if_eqb_l (var : constr) (factors : constr list) : 
+  (constr * (constr list)) option :=
+  match Permutations.find_remove_first
+    (fun c => match! c with 
+      | (if eqb ?lhs ?rhs then C1 else C0) => 
+        Bool.and (Constr.equal lhs var) (Bool.neg (Constr.equal rhs var))
+      | _ => false
+      end) factors with 
+  | None => None
+  | Some (idx, rest) => 
+    match! List.nth factors idx with
+    | (if eqb _ ?rhs then C1 else C0) => Some (rhs, rest)
+    end
+  end.
+
+Ltac2 has_if_eqb_r (var : constr) (factors : constr list) : 
+  (constr * (constr list)) option :=
+  match Permutations.find_remove_first
+    (fun c => match! c with 
+      | (if eqb ?lhs ?rhs then C1 else C0) => 
+        Bool.and (Constr.equal rhs var) (Bool.neg (Constr.equal lhs var))
+      | _ => false
+      end) factors with 
+  | None => None
+  | Some (idx, rest) => 
+    match! List.nth factors idx with
+    | (if eqb ?lhs _ then C1 else C0) => Some (lhs, rest)
+    end
+  end.
+
+Ltac2 has_if_veqb_l (var : constr) (factors : constr list) : 
+  (constr * (constr list)) option :=
+  match Permutations.find_remove_first
+    (fun c => match! c with 
+      | (if Vector.eqb bool eqb ?lhs ?rhs then C1 else C0) => 
+        Bool.and (Constr.equal lhs var) (Bool.neg (Constr.equal rhs var))
+      | _ => false
+      end) factors with 
+  | None => None
+  | Some (idx, rest) => 
+    match! List.nth factors idx with
+    | (if Vector.eqb bool eqb _ ?rhs then C1 else C0) => Some (rhs, rest)
+    end
+  end.
+
+Ltac2 has_if_veqb_r (var : constr) (factors : constr list) : 
+  (constr * (constr list)) option :=
+  match Permutations.find_remove_first
+    (fun c => match! c with 
+      | (if Vector.eqb bool eqb ?lhs ?rhs then C1 else C0) => 
+        Bool.and (Constr.equal rhs var) (Bool.neg (Constr.equal lhs var))
+      | _ => false
+      end) factors with 
+  | None => None
+  | Some (idx, rest) => 
+    match! List.nth factors idx with
+    | (if Vector.eqb bool eqb ?lhs _ then C1 else C0) => Some (lhs, rest)
+    end
+  end.
+
+Ltac2 mk_App hd args : constr :=
+  Unsafe.make (Unsafe.App hd args).
+
+Ltac2 mk_Cmult l r : constr :=
+  Unsafe.make (Unsafe.App '(Cmult) [|l; r|]).
+
+
+Ltac2 rec mk_Cmults (terms : constr list) : constr :=
+  match terms with 
+  | [] => 'C0
+  | [c] => c
+  | c :: terms' => mk_Cmult c (mk_Cmults terms')
+  end.
+
+
+Ltac2 rec csum_simplify_base (_summed : ident list) (term : constr) : 
+  (* constr list * *) constr :=
+  match! term with 
+  | @csum bool ?_bool_sum ?f => 
+    match Unsafe.kind f with 
+    | Unsafe.Lambda b body => 
+      match Binder.name b with 
+      | None => Control.throw_invalid_argument "Unnamed binder!"
+      | Some sum_var => 
+        let sum_var := Fresh.fresh 
+          (Fresh.Free.union (Fresh.Free.of_ids _summed) 
+            (Fresh.Free.of_constr body)) sum_var in 
+        let subst_sum_var_for t t_in :=
+          Unsafe.substnl [t] 0 (Unsafe.closenl [sum_var] 1 t_in) in 
+        let sum_term := Unsafe.make (Unsafe.Var sum_var) in
+        let body' := Unsafe.substnl [sum_term] 0 body in 
+        let body_simpled := csum_simplify_base [] body' in 
+        let (indep, dep) := get_indep_dep_factors sum_var body_simpled in 
+        match has_if_eqb_l sum_term dep with 
+        | Some (rhs, rest) => 
+          let substed_rest := List.map (subst_sum_var_for rhs) rest in 
+          mk_Cmults (List.append indep substed_rest)
+        | None => 
+        match has_if_eqb_r sum_term dep with 
+        | Some (lhs, rest) => 
+          let substed_rest := List.map (subst_sum_var_for lhs) rest in 
+          mk_Cmults (List.append indep substed_rest)
+        | None => 
+          mk_Cmults (List.append indep 
+            [mk_App '(@csum) [|'bool; 'ComplexSum_bool;
+              (mkLam [(sum_var, 'bool)] (mk_Cmults dep))|]])
+        end end
+      end
+    | _ => Control.throw_invalid_argument "Invalid summand! (non-lambda)"
+    end
+  | @csum (Vector.t bool ?n) ?_vec_sum ?f => 
+    match Unsafe.kind f with 
+    | Unsafe.Lambda b body => 
+      match Binder.name b with 
+      | None => Control.throw_invalid_argument "Unnamed binder!"
+      | Some sum_var => 
+        let sum_var := Fresh.fresh 
+          (Fresh.Free.union (Fresh.Free.of_ids _summed) 
+            (Fresh.Free.of_constr body)) sum_var in 
+        let subst_sum_var_for t t_in :=
+          Unsafe.substnl [t] 0 (Unsafe.closenl [sum_var] 1 t_in) in 
+        let sum_term := Unsafe.make (Unsafe.Var sum_var) in
+        let body' := Unsafe.substnl [sum_term] 0 body in 
+        let body_simpled := csum_simplify_base [] body' in 
+        let (indep, dep) := get_indep_dep_factors sum_var body_simpled in 
+        match has_if_veqb_l sum_term dep with 
+        | Some (rhs, rest) => 
+          let substed_rest := List.map (subst_sum_var_for rhs) rest in 
+          mk_Cmults (List.append indep substed_rest)
+        | None => 
+        match has_if_veqb_r sum_term dep with 
+        | Some (lhs, rest) => 
+          let substed_rest := List.map (subst_sum_var_for lhs) rest in 
+          mk_Cmults (List.append indep substed_rest)
+        | None => 
+          mk_Cmults (List.append indep 
+            [mk_App '(@csum) [|'(Vector.t bool $n); '(ComplexSum_vec bool);
+              (mkLam [(sum_var, '(Vector.t bool $n))] (mk_Cmults dep))|]])
+        end end
+      end
+    | _ => Control.throw_invalid_argument "Invalid summand! (non-lambda)"
+    end
+  | _ => match get_cmult_factors term with 
+    | [] => 'C1
+    | [t] => t
+    | _ => mk_Cmults (List.map (csum_simplify_base []) (get_cmult_factors term))
+    end
+  end.
+
+Import PrintingExtra Pp.
+
+
+Ltac print_context :=
+  match reverse goal with 
+  | H := ?x : ?T |- _ => idtac H " := " x " : " T; fail
+  | H : ?T |- _ => idtac H " : " T; fail
+  | _ => idtac
+  end;
+  idtac "------------------";
+  match goal with 
+  |- ?G => idtac G
+  end.
+
+Ltac2 intro_named (name : ident) : unit :=
+  intros0 false [Std.IntroNaming (Std.IntroIdentifier name)].
+
+Ltac2 rec show_csum_simplify (summed : ident list) (term : constr) : 
+  (* constr list * *) unit :=
+  (* print (str "CALL term: " ++ of_constr term); *)
+  lazy_match! term with 
+  | @csum bool ?_bool_sum ?f => 
+    match Unsafe.kind f with 
+    | Unsafe.Lambda b body => 
+      match Binder.name b with 
+      | None => Control.throw_invalid_argument "Unnamed binder!"
+      | Some sum_var => 
+        let sum_var := Fresh.fresh 
+          (Fresh.Free.union (Fresh.Free.of_ids summed) 
+            (Fresh.Free.of_constr body)) sum_var in 
+        (* print (str "sum_var: " ++ of_ident sum_var); *)
+        (* print (of_constr body); *)
+        let _subst_sum_var_for t t_in :=
+          Unsafe.substnl [t] 0 (Unsafe.closenl [sum_var] 1 t_in) in 
+        let sum_term := Unsafe.make (Unsafe.Var sum_var) in
+        let body' := Unsafe.substnl [sum_term] 0 body in 
+        (* print (str "body': " ++ of_constr body'); *)
+        let body_simpled := csum_simplify_base [] body' in 
+        let body_simpled_fn := mkLam [(sum_var, 'bool)] body_simpled in 
+        Std.transitivity '(csum $body_simpled_fn)
+        > [ apply csum_ext; 
+          intro_named sum_var;
+          show_csum_simplify [] body' |
+        let (indep, dep) := get_indep_dep_factors sum_var body_simpled in 
+        match has_if_eqb_l sum_term dep with 
+        | Some (rhs, rest) => 
+          (* print (of_constr body'); *)
+          (* print (str "sum_var: " ++ of_ident sum_var);
+          print (str "body_simpled: " ++ of_constr body_simpled);
+          print (str "indep: " ++ of_list of_constr indep);
+          print (str "dep: " ++ of_list of_constr dep);
+          print (str "rhs: " ++ of_constr rhs);
+          print (str "rest: " ++ of_list of_constr rest);
+          print (str "goal: " ++ of_constr (Control.goal ())); *)
+          
+          (* let substed_rest := List.map (subst_sum_var_for rhs) rest in  *)
+          (* RHS = mk_Cmults (List.append indep substed_rest) *)
+          let cfun := mkLam [(sum_var, 'bool)] (mk_Cmults (List.append indep rest)) in 
+          Std.etransitivity ()
+          > [|Control.refine (fun () => '(csum_bool_if_eqb_times $rhs $cfun))];
+          Control.refine (fun () => '(csum_ext _ _ _));
+          intros;
+          try ltac1:(cbv beta; ring || lca)
+(*
+          let cfun := mkLam [(sum_var, 'bool)] (mk_Cmults rest) in 
+          (Std.etransitivity ()
+          > [ | 
+            let rec go l :=
+              print (str "l: " ++ of_list of_constr l);
+              match l with 
+              | [] => 
+              print (of_constr (Control.goal ()));
+              Std.etransitivity () 
+              > [|Control.refine (fun () => '(csum_bool_if_eqb_times $rhs $cfun))]
+              | ind :: l' => 
+                ltac1:(print_context);
+                Std.etransitivity ()
+                > [Control.refine (fun () => 
+                  let f := mkLam [(sum_var, 'bool)] 
+                    (mk_Cmults (List.append l' rest)) in 
+                  '(eq_sym (@csum_distr bool ComplexSum_bool $f $ind))) | 
+                  refine '(f_equal2 Cmult eq_refl _)];
+                Control.shelve_unifiable() 
+                > [go l'] 
+              end in 
+              go indep
+              ])
+          (* ; Control.shelve_unifiable ()  *)
+          > [try reflexivity|..]
+*)
+          (* > [generalize O | generalize (@eq_refl _ O) ..] *)
+          (* let substed_rest := List.map (subst_sum_var_for rhs) rest in 
+          mk_Cmults (List.append indep substed_rest) *)
+        | None => 
+        match has_if_eqb_r sum_term dep with 
+        | Some (lhs, rest) =>  
+          let cfun := mkLam [(sum_var, 'bool)] (mk_Cmults (List.append indep rest)) in 
+          Std.etransitivity ()
+          > [|Control.refine (fun () => '(csum_bool_if_eqb_r_times $lhs $cfun))];
+          Control.refine (fun () => '(csum_ext _ _ _));
+          intros;
+          try ltac1:(cbv beta; ring || lca)
+
+          (* print (of_constr body'); *)
+          (* print (str "sum_var: " ++ of_ident sum_var);
+          print (str "body_simpled: " ++ of_constr body_simpled);
+          print (str "indep: " ++ of_list of_constr indep);
+          print (str "dep: " ++ of_list of_constr dep);
+          print (str "lhs: " ++ of_constr lhs);
+          print (str "rest: " ++ of_list of_constr rest);
+          print (str "goal: " ++ of_constr (Control.goal ())); *)
+          
+          (* let substed_rest := List.map (subst_sum_var_for lhs) rest in  *)
+          (* RHS = mk_Cmults (List.append indep substed_rest) *)
+          (* ] *) (* ; *)
+          (* Control.refine (fun () => '(@csum_ext bool _ _ _ _)) ;
+          Control.shelve_unifiable ();
+          Std.set false (fun () => (Ident.of_string "refl", 'True)) {Std.on_hyps := None; Std.on_concl := Std.NoOccurrences};
+          Std.generalize ['(Logic.I : &refl), Std.NoOccurrences, None] *)
+
+(*
+          let cfun := mkLam [(sum_var, 'bool)] (mk_Cmults rest) in 
+          Std.etransitivity ()
+          > [ | 
+            let rec go l :=
+              print (str "l: " ++ of_list of_constr l);
+              match l with 
+              | [] => 
+              print (of_constr (Control.goal ()));
+              Std.etransitivity () 
+              > [|Control.refine (fun () => '(csum_bool_if_eqb_r_times $lhs $cfun))]
+              | ind :: l' => 
+                ltac1:(print_context);
+                Std.etransitivity ()
+                > [Control.refine (fun () => 
+                  let f := mkLam [(sum_var, 'bool)] 
+                    (mk_Cmults (List.append l' rest)) in 
+                  '(eq_sym (@csum_distr bool ComplexSum_bool $f $ind))) | 
+                  refine '(f_equal2 Cmult eq_refl _)];
+                Control.shelve_unifiable() 
+                > [go l'] 
+              end in 
+              go indep
+              ]
+          > [try reflexivity|..]
+*)          
+          (* ; Control.shelve_unifiable () *)
+          (* > [generalize (@nil nat) | generalize (@eq_refl _ 1) .. ] *)
+          (* let substed_rest := List.map (subst_sum_var_for lhs) rest in 
+          mk_Cmults (List.append indep substed_rest) *)
+        | None =>
+          Control.plus (fun () => reflexivity) (fun _ =>
+          rewrite ! csum_distr;
+          apply csum_ext;
+          intros;
+          ltac1:(cbv beta; ring || lca)
+          )
+          (* mk_Cmults (List.append indep 
+            [mk_App '(@csum) [|'bool; 'ComplexSum_bool;
+              (mkLam [(sum_var, 'bool)] (mk_Cmults dep))|]]) *)
+        end end
+        ]
+        
+      end
+    | _ => Control.throw_invalid_argument "Invalid summand! (non-lambda)"
+    end
+  | @csum (Vector.t bool ?n) ?_vec_sum ?f => 
+    match Unsafe.kind f with 
+    | Unsafe.Lambda b body => 
+      match Binder.name b with 
+      | None => Control.throw_invalid_argument "Unnamed binder!"
+      | Some sum_var => 
+        let vtype := '(Vector.t bool $n) in 
+        let sum_var := Fresh.fresh 
+          (Fresh.Free.union (Fresh.Free.of_ids summed) 
+            (Fresh.Free.of_constr body)) sum_var in 
+        let sum_term := Unsafe.make (Unsafe.Var sum_var) in
+        let body' := Unsafe.substnl [sum_term] 0 body in 
+        (* print (str "body': " ++ of_constr body'); *)
+        let body_simpled := csum_simplify_base [] body' in 
+        let body_simpled_fn := mkLam [(sum_var, vtype)] body_simpled in 
+        Std.transitivity '(csum $body_simpled_fn)
+        > [ apply csum_ext; 
+          intro_named sum_var;
+          show_csum_simplify [] body' |
+        let (indep, dep) := get_indep_dep_factors sum_var body_simpled in 
+        match has_if_veqb_l sum_term dep with 
+        | Some (rhs, rest) => 
+          let cfun := mkLam [(sum_var, vtype)] (mk_Cmults (List.append indep rest)) in 
+          Std.etransitivity ()
+          > [|Control.refine (fun () => '(csum_vec_if_eqb_times $rhs $cfun))];
+          Control.refine (fun () => '(csum_ext _ _ _));
+          intros;
+          try ltac1:(cbv beta; ring || lca)
+        | None => 
+        match has_if_veqb_r sum_term dep with 
+        | Some (lhs, rest) =>  
+          let cfun := mkLam [(sum_var, vtype)] (mk_Cmults (List.append indep rest)) in 
+          Std.etransitivity ()
+          > [|Control.refine (fun () => '(csum_vec_if_eqb_r_times $lhs $cfun))];
+          Control.refine (fun () => '(csum_ext _ _ _));
+          intros;
+          try ltac1:(cbv beta; ring || lca)
+        | None =>
+          Control.plus (fun () => reflexivity) (fun _ =>
+          rewrite ! csum_distr;
+          apply csum_ext;
+          intros;
+          ltac1:(cbv beta; ring || lca)
+          )
+        end end
+        ]
+        
+      end
+    | _ => Control.throw_invalid_argument "Invalid summand! (non-lambda)"
+    end
+  (* | _ => () *)
+  | _ => 
+    (* print (str "general case: " ++ of_constr term);
+    print (str "factors: " ++ of_list of_constr (get_cmult_factors term));
+    print (str "goal: " ++ of_constr (Control.goal())); *)
+    match get_cmult_factors term with 
+    | [] => ()
+    | [_] => try reflexivity
+    | _ => 
+      let factors := (get_cmult_factors term) in 
+      let rec go l := 
+      match l with 
+      | [] => ()
+      | [t] => 
+        (* print (str "base: " ++ of_constr t);
+        print (str "goal: " ++ of_constr (Control.goal())); *)
+        show_csum_simplify [] t 
+      | h :: l' => 
+        (refine '(f_equal2 Cmult _ _) >
+        [show_csum_simplify [] h | 
+        go l'])
+      end in 
+      Std.transitivity 
+        (mk_Cmults factors) >
+      [ (* TODO: Make a custom associator here instead of ring? *)
+        try ltac1:(cbv beta; ring || lca) | go factors]
+    end
+  end.
+
+Ltac zxspider_simpl :=
+  ltac2:(
+  match! goal with 
+  | [ |- ?lhs = _] => 
+    let lhs' := csum_simplify_base [] lhs in 
+    Std.transitivity lhs'
+    > [show_csum_simplify [] lhs|] end).
+
+Lemma Z_wrap_over_top n m α : 
+  ⊂ ↕ n_wire n ⟷ (— ↕ Z (1 + n) (1 + m) α) ⟷ (⊃ ↕ n_wire m) ∝=
+  Z n m α.
+Proof.
+  apply zx_prop_by_tensor_eq;
+  cbn [tensor_of_ZX];
+  rewrite 2 tensor_of_n_wire;
+  intros i j;
+  cbn -[cup_tensor cap_tensor];
+  rewrite csum_vec_succ;
+  do 3 setoid_rewrite csum_vec_succ;
+  cbn;
+  unfold id_tensor;
+  cbn;
+  rewrite_strat (innermost andb_true_r).
+  (* Set Ltac2 Backtrace. *)
+  (* Unset Printing Notations. *)
+  (* Set Printing All. *)
+
+  (* Set Printing Implicit. *)
+  (* Unset Solve Unification Constraints. *)
+  ltac2:(
+  match! goal with 
+  | [ |- ?lhs = _] => 
+    let lhs' := csum_simplify_base [] lhs in 
+    Std.transitivity lhs'
+    > [show_csum_simplify [] lhs|] end).
+  rewrite <- sum_spider1.
+  squash_spiders.
+Qed.
+
+Lemma tensor_eq_by_matrix {n m} (f g : AbsTensor n m) : 
+  matrix_of_tensor f = matrix_of_tensor g -> 
+  f = g.
+Proof.
+  intros Heq%(f_equal tensor_of_matrix).
+  now rewrite 2 tensor_of_matrix_of_tensor in Heq.
+Qed.
+
+Lemma mat_equiv_iff_bits {n m} (A B : Matrix (2^n) (2^m)) : 
+  A ≡ B <->
+  forall (i : Vector.t bool n) (j : Vector.t bool m),
+  A (bits_to_nat i) (bits_to_nat j) = B (bits_to_nat i) (bits_to_nat j).
+Proof.
+  unfold mat_equiv.
+  transitivity (forall i, lt i (2^n) -> forall j, lt j (2^m) -> A i j = B i j);
+  [firstorder|].
+  rewrite forall_nat_lt_iff_forall_bits.
+  apply forall_iff.
+  intros i.
+  rewrite forall_nat_lt_iff_forall_bits.
+  reflexivity.
+Qed.
+
+Lemma vnth_ext {A n} (u v : Vector.t A n) : (forall i, u[@i] = v[@i]) -> 
+  u = v.
+Proof.
+  induction n.
+  - intros; now rewrite (Vector.nil_spec u), (Vector.nil_spec v).
+  - intros Hall.
+    induction u using vector.vec_S_inv.
+    induction v using vector.vec_S_inv.
+    f_equal.
+    + apply (Hall Fin.F1).
+    + apply IHn.
+      intros i.
+      apply (Hall (Fin.FS i)).
+Qed.
+
+Lemma vnth_ext_iff {A n} (u v : Vector.t A n) :  
+  u = v <-> (forall i, u[@i] = v[@i]).
+Proof.
+  split; [congruence|].
+  apply vnth_ext.
+Qed.
+
+Lemma matrix_of_tensor_f_to_vec {n m} (t : AbsTensor n m) f : 
+  matrix_of_tensor t × f_to_vec n f = 
+  matrix_of_tensor (fun (_ : Vector.t bool 0) j => t (Vector.map f (vseq 0 n)) j).
+Proof.
+  prep_matrix_equivalence.
+  rewrite basis_f_to_vec.
+  rewrite matrix_times_basis_mat_equiv by (apply funbool_to_nat_bound).
+  unfold matrix_of_tensor.
+  rewrite (@mat_equiv_iff_bits _ 0).
+  intros i j.
+  rewrite (Vector.nil_spec j) at 1.
+  cbn.
+  rewrite 2 make_WF_equiv by (lia + apply funbool_to_nat_bound).
+  rewrite bits_to_nat_to_bits.
+  f_equal.
+  unfold nat_to_bits.
+  apply Vector.to_list_inj.
+  rewrite Vector.to_list_rev, 2 Vector.to_list_map, to_list_vseq.
+  apply (nth_ext _ _ true true).
+  - now simpl_list. 
+  - intros k Hk.
+    rewrite length_rev, length_map, length_seq in Hk.
+    rewrite rev_nth by now simpl_list.
+    simpl_list.
+    rewrite 2 (map_nth_small O) by (simpl_list; lia).
+    rewrite 2 seq_nth by lia.
+    rewrite testbit_funbool_to_nat.
+    rewrite Modulus.if_true by bdestructΩ'.
+    f_equal; lia.
+Qed.
+
+Lemma vseq_add_r k len1 len2 : 
+  vseq k (len1 + len2) = (vseq k len1 ++ vseq (k + len1) len2)%vector.
+Proof.
+  revert k;
+  induction len1; intros k.
+  - cbn.
+    now rewrite Nat.add_0_r.
+  - cbn.
+    rewrite IHlen1.
+    now rewrite Nat.add_succ_r.
+Qed.
+
+Import fin.
+
+Lemma forall_nat_lt_iff_forall_fin P n :
+  (forall x, lt x n -> P x) <-> forall (i : Fin.t n), P (fin_to_nat i).
+Proof.
+  split.
+  - intros Hall i.
+    apply Hall, fin_to_nat_lt.
+  - intros Hfin x Hx.
+    specialize (Hfin (nat_to_fin Hx)).
+    now rewrite fin_to_nat_to_fin in Hfin.
+Qed.
+
+Lemma forall_fin_iff_forall_nat_lt n P :
+  (forall (i : Fin.t n), P i) <-> (forall x (Hx : lt x n), P (nat_to_fin Hx)).
+Proof.
+  split.
+  - auto. 
+  - intros Hall i. 
+    specialize (Hall i (fin_to_nat_lt i)).
+    now rewrite nat_to_fin_to_nat in Hall.
+Qed.
+
+Lemma vseq_nth k len i : 
+  (vseq k len)[@i] = k + i.
+Proof.
+  revert k;
+  induction i; intros k.
+  - cbn; lia.
+  - cbn.
+    rewrite IHi.
+    lia.
+Qed.
+
+Lemma tensor_of_n_cup n : 
+  tensor_of_ZX (n_cup n) = 
+  fun i _j => uncurry (id_tensor n) (Vector.splitat n i).
+Proof.
+  apply tensor_eq_by_matrix.
+  rewrite matrix_of_tensor_of_ZX.
+  apply equal_on_basis_states_implies_equal; [auto_wf..|].
+  intros f.
+  rewrite n_cup_f_to_vec.
+  rewrite matrix_of_tensor_f_to_vec.
+  prep_matrix_equivalence.
+  by_cell.
+  unfold matrix_of_tensor, scale.
+  cbn.
+  Csimpl.
+  rewrite vseq_add_r, Vector.map_append, Vector.splitat_append.
+  cbn.
+  unfold id_tensor.
+  rewrite <- (if_dist R C).
+  change (if ?b : bool then _ else _) with (b2R b).
+  do 2 f_equal.
+  apply Bool.eq_iff_eq_true.
+  rewrite forallb_forall.
+  rewrite <- (reflect_iff _ _ (vector_eqb_reflect _ _ _ eqb_spec)).
+  rewrite vnth_ext_iff.
+  setoid_rewrite in_seq.
+  setoid_rewrite (ltac:(lia) : (forall x, (0 <= x < 0 + n) <-> x < n)%nat).
+  rewrite forall_fin_iff_forall_nat_lt.
+  apply forall_iff; intros x.
+  apply forall_iff; intros Hx.
+  rewrite 2 (fun f n v (p : fin n) => Vector.nth_map f v p p eq_refl).
+  rewrite 2 vseq_nth.
+  rewrite fin_to_nat_to_fin.
+  apply Bool.eqb_true_iff.
+Qed.
+
+Lemma eqb_comm b c : eqb b c = eqb c b.
+Proof. now destruct b, c. Qed.
+
+Lemma tensor_of_ZX_transpose {n m} (zx : ZX n m) : 
+  tensor_of_ZX (transpose zx) = 
+  fun i j => tensor_of_ZX zx j i.
+Proof.
+  apply tensor_eq_by_matrix.
+  rewrite matrix_of_tensor_of_ZX.
+  transitivity ((matrix_of_tensor (tensor_of_ZX zx)) ⊤%M).
+  - rewrite semantics_transpose_comm, matrix_of_tensor_of_ZX.
+    reflexivity.
+  - unfold matrix_of_tensor.
+    rewrite transpose_make_WF.
+    reflexivity.
+Qed.
+
+Lemma tensor_of_n_cap n : 
+  tensor_of_ZX (n_cap n) = 
+  fun _i j => uncurry (id_tensor n) (Vector.splitat n j).
+Proof.
+  unfold n_cap.
+  rewrite tensor_of_ZX_transpose.
+  rewrite tensor_of_n_cup.
+  reflexivity.
+Qed.
+
+
+Lemma Z_wrap_two_over_top n m α : 
+  n_cap 2 ↕ n_wire n ⟷ (n_wire 2 ↕ Z (2 + n) (2 + m) α) ⟷ (n_cup 2 ↕ n_wire m) ∝=
+  Z n m α.
+Proof.
+  apply zx_prop_by_tensor_eq;
+  cbn [tensor_of_ZX].
+  rewrite tensor_of_n_cup, tensor_of_n_cap, ?tensor_of_n_wire;
+  intros i j;
+  cbn.
+  rewrite csum_vec_succ;
+  repeat setoid_rewrite csum_vec_succ;
+  cbn;
+  unfold id_tensor;
+  cbn;
+  rewrite_strat (bottomup andb_true_r).
+  rewrite_strat (bottomup <- Kronecker.if_mult_and).
+  (* Set Ltac2 Backtrace. *)
+  (* Unset Printing Notations. *)
+  (* Set Printing All. *)
+
+  (* Set Printing Implicit. *)
+  (* Unset Solve Unification Constraints. *)
+  zxspider_simpl.
+  replace_spiders (∑ b, ∑ b0, zsp α (b :: b0 :: i ++ j)).
+  
+  rewrite <- (sum_spider (m:=2)).
+  rewrite csum_vec_succ.
+  setoid_rewrite csum_vec_1.
+  squash_spiders.
+Qed.
+
+Lemma tensor_of_ZX_cast {n m n' m' prfn prfm} (zx : ZX n' m') : 
+  tensor_of_ZX (cast n m prfn prfm zx) = 
+  (fun i j => tensor_of_ZX zx (Vector.cast i prfn) (Vector.cast j prfm)).
+Proof.
+  subst.
+  cbn.
+  prep_matrix_equality.
+  now rewrite 2 cast_refl.
+Qed.
+
+Lemma vec_app_ind {A n m} (P : Vector.t A (n + m) -> Prop)
+  (HP : forall u v , P (u ++ v)%vector) : forall v, P v.
+Proof.
+  intros v.
+  specialize (HP (fst (Vector.splitat n v)) (snd (Vector.splitat n v))).
+  revert HP.
+  rewrite <- (Vector.append_splitat _ _ v); [easy|].
+  apply surjective_pairing.
+Qed.
+
+Lemma vec_app_assoc {A n m o} (v : Vector.t A n) (u : Vector.t A m) (w : Vector.t A o) : 
+  forall prf,
+  (v ++ u ++ w = Vector.cast ((v ++ u) ++ w) prf)%vector.
+Proof.
+  intros prf.
+  induction v.
+  - now rewrite cast_refl.
+  - cbn.
+    f_equal.
+    apply IHv.
+Qed.
+
+Lemma vec_app_assoc_back {A n m o} (v : Vector.t A n) (u : Vector.t A m) (w : Vector.t A o) : 
+  forall prf,
+  ((v ++ u) ++ w = Vector.cast (v ++ u ++ w) prf)%vector.
+Proof.
+  intros prf.
+  induction v.
+  - now rewrite cast_refl.
+  - cbn.
+    f_equal.
+    apply IHv.
+Qed.
+
+Lemma csum_vec_cast {n m} (prf : n = m) f : 
+  ∑ i : n, f i = ∑ i : m, f (Vector.cast i (eq_sym prf)).
+Proof.
+  subst.
+  now setoid_rewrite cast_refl.
+Qed.
+
+Lemma allb_cast {n m} (prf : n = m) b v : 
+  allb b (Vector.cast v prf) = allb b v.
+Proof.
+  subst.
+  now rewrite cast_refl.
+Qed.
+
+Lemma Z_spider_fusion_top_left_bot_right : 
+∀ (top mid bot input output : nat) (α β : R) (prfn : 
+	                                            top + S mid + bot =
+                                                top + (S mid + bot)) 
+    (prfm : top + output = top + output),
+    Z input (top + S mid) α ↕ n_wire bot
+    ⟷ cast _ _ prfn prfm (n_wire top ↕ Z (S mid + bot) output β)
+    ∝= Z (input + bot) (top + output) (α + β).
+Proof.
+  intros.
+  apply zx_prop_by_tensor_eq.
+  cbn [tensor_of_ZX].
+  rewrite tensor_of_ZX_cast; cbn;
+  rewrite ?tensor_of_n_wire.
+  intros i j.
+  rewrite 2 csum_vec_app.
+  setoid_rewrite csum_vec_succ.
+  induction i as [il ir] using vec_app_ind.
+  induction j as [jl jr] using vec_app_ind.
+  setoid_rewrite <- vec_app_assoc.
+  rewrite (cast_refl _ prfm).
+  do 2 setoid_rewrite Vector.splitat_append.
+  unfold id_tensor.
+  zxspider_simpl.
+  rewrite <- (csum_vec_succ _ (n:=mid) (fun i => (zsp α (_ ++ _ ++ i) * zsp β ((i ++ ir) ++ jr))%C)).
+  rewrite (@csum_vec_cast (S mid) (mid + 1) (Nat.add_comm 1 mid)).
+  
+  
+  (* squash_spiders *)
+  transitivity (∑ i : mid + 1, (zsp α (i ++ (il ++ jl)) * zsp β (i ++ (ir ++ jr)))%C).
+  repeat progress (intros; try apply csum_ext; try apply (f_equal2 Cmult));
+    apply zsp_allb; simpl; 
+    rewrite ?allb_append, ?allb_cast, ?allb_single; 
+    repeat match goal with 
+    | |- context[allb ?b (Vector.append ?u ?v)] => 
+      simpl_rewrite (allb_append b u v) 
+    end;
+    rewrite ?allb_append, ?allb_cast, ?allb_single;
+    simpl; try btauto.
+  rewrite spider.
+  squash_spiders.
+Qed.
 
 
   

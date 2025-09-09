@@ -826,6 +826,55 @@ Proof.
 Qed.
 
 
+
+Fixpoint summable_const {C} (c : C) {fT} (ST : SummableTy C fT) : fT :=
+  match ST with 
+  | STnil => c
+  | STcons _ _ ST' => fun _ => summable_const c ST'
+  end.
+
+Fixpoint summable_add {fT} (ST : SummableTy R fT) : fT -> fT -> fT :=
+  match ST with 
+  | STnil => radd
+  | STcons _ _ ST' => fun f g a => summable_add ST' (f a) (g a)
+  end.
+
+Fixpoint summable_mul {fT} (ST : SummableTy R fT) : fT -> fT -> fT :=
+  match ST with 
+  | STnil => rmul
+  | STcons _ _ ST' => fun f g a => summable_mul ST' (f a) (g a)
+  end.
+
+Definition summable_req {fT} (ST : SummableTy R fT) : relation fT :=
+  summable_pointwise_relation req ST.
+
+Lemma summable_SRth {fT} (ST : SummableTy R fT) : semi_ring_theory
+  (summable_const 0 ST) (summable_const 1 ST) (summable_add ST)
+  (summable_mul ST) (summable_req ST).
+Proof.
+  induction ST; [exact RSRth|].
+  split; cbn; repeat intros ?; 
+  apply IHST.
+Qed.
+
+Lemma summable_Req_equiv {fT} (ST : SummableTy R fT) : 
+  Setoid_Theory fT (summable_req ST).
+Proof.
+  split; apply _.
+Qed.
+
+Lemma summable_Req_ext {fT} (ST : SummableTy R fT) : 
+  sring_eq_ext (summable_add ST) (summable_mul ST) (summable_req ST).
+Proof.
+  induction ST; [exact Req_ext|].
+  split; repeat intros ?; apply IHST; 
+  match goal with 
+  | H : _ |- _ => apply H
+  end.
+Qed.
+
+
+
 (* Split a summable type into an initial and terminal segment *)
 Fixpoint split_summablety_after {C} (n : nat) {fT} (ST : SummableTy C fT) :
   { gT_fT : Type * Type & 
@@ -838,8 +887,11 @@ Fixpoint split_summablety_after {C} (n : nat) {fT} (ST : SummableTy C fT) :
     (SummableTy (snd gT_fT) (fst gT_fT) * SummableTy C (snd gT_fT))%type} *) with 
     | @STnil _ => existT _ (_, _) (STnil, STnil)
     | STcons A SA ST' => 
-      let 'existT _ (gT, fT') (HSg, HSf) := split_summablety_after n' ST' in 
-      existT _ (A -> gT, fT') (STcons A SA HSg, HSf)
+      (* let 'existT _ (gT, fT') (HSg, HSf) := split_summablety_after n' ST' in  *)
+      existT _ (A -> fst (projT1 (split_summablety_after n' ST')), 
+      (snd (projT1 (split_summablety_after n' ST')))) 
+      (STcons A SA (fst (projT2 (split_summablety_after n' ST'))), 
+      (snd (projT2 (split_summablety_after n' ST'))))
     end
   end.
 
@@ -852,9 +904,113 @@ Notation split_summable1 n ST :=
   (fst (projT2 (split_summablety_after n ST))).
 Notation split_summable2 n ST :=
   (snd (projT2 (split_summablety_after n ST))).
+(*
+Fixpoint firstn_summablety {C} (n : nat) {fT} (ST : SummableTy C fT) : 
+  {gT : Type & SummableTy C gT} :=
+  match n with 
+  | 0 => existT _ C STnil
+  | S n' => match ST with 
+    | STnil => existT _ C STnil 
+    | STcons A SA ST' => 
+      existT _ (A -> projT1 (firstn_summablety n' ST')) 
+      (STcons A SA (projT2 (firstn_summablety n' ST')))
+    end
+  end.
 
-(* Fixpoint split_sum_after {R} (n : nat) {fT} (ST : SummableTy R fT) : 
-  fT -> 
+Axiom admit : forall (T : Type), T.
+
+
+Ltac print_context :=
+  match reverse goal with 
+  | H := ?x : ?T |- _ => idtac H " := " x " : " T; fail
+  | H : ?T |- _ => idtac H " : " T; fail
+  | _ => idtac
+  end;
+  idtac "------------------";
+  match goal with 
+  |- ?G => idtac G
+  end.
+
+
+
+Fixpoint firstn_ty_inclusion (n : nat) : forall {fT} (ST : SummableTy R fT),
+  (firstn_summablety n ST) -> (split_summable_ty2 n ST) -> fT :=
+  match n as n' return forall fT (ST : SummableTy R fT), 
+    (split_summable_ty1 n' ST) -> (split_summable_ty2 n' ST) -> fT with 
+  | 0 => fun fT ST f g => summable_mul ST f g
+  | S n' => fun fT ST =>
+    match ST as ST in SummableTy _ fT 
+      return (split_summable_ty1 (S n') ST) -> (split_summable_ty2 (S n') ST) -> fT with 
+    | @STnil _ => fun f g => f * g
+    | STcons A SA ST' => 
+      fun f g => 
+      fun a => 
+      ltac:(simpl in *; print_context; admit)
+      (* let 'existT _ (gT, fT') (HSg, HSf) := split_summablety_after n' ST' in 
+      existT _ (A -> gT, fT') (STcons A SA HSg, HSf) *)
+    end
+  end.
+
+
+
+
+Parameter (A : Type).
+Parameter (SA : Summable A).
+Parameter (B : Type).
+Parameter (SB : Summable B).
+Existing Instance SA.
+Existing Instance SB.
+Parameter (faaa : A -> A -> A -> R).
+Parameter (faab : A -> A -> B -> R).
+Parameter (faba : A -> B -> A -> R).
+Parameter (fabb : A -> B -> B -> R).
+Parameter (fbaa : B -> A -> A -> R).
+Parameter (fbab : B -> A -> B -> R).
+Parameter (fbba : B -> B -> A -> R).
+Parameter (fbbb : B -> B -> B -> R).
+
+
+
+Goal 0 == ∑ (a a' : A) (b : B), faab a a' b.
+Import List.ListNotations.
+Open Scope list_scope.
+Open Scope nat_scope.
+match goal with 
+| |- context [sum_summable ?T] => 
+pose (split_summablety_after 1 T) as H
+end.
+cbn in H.
+pose
+  (swap_summable_with_nths_after_STPerm ([(2, 0); (1, 0); (0, 0)]) T) as H
+end.
+let TH := type of H in 
+let TH' := eval simpl in TH in 
+rewrite <- (sum_STPerm _ _ (H : TH'));
+simpl.
+
+Axiom admit : forall (T : Type), T.
+
+Fixpoint split_sum_after (n : nat) : forall {fT} (ST : SummableTy R fT),
+  fT -> (split_summable_ty1 n ST) * (split_summable_ty2 n ST) :=
+  match n as n' return forall fT (ST : SummableTy R fT), fT -> 
+    (split_summable_ty1 n' ST) * (split_summable_ty2 n' ST) with 
+  | 0 => fun fT ST f => (summable_const 1 ST, f)
+  | S n' => fun fT ST =>  
+    match ST as ST in SummableTy _ fT 
+      return fT -> (split_summable_ty1 (S n') ST) * (split_summable_ty2 (S n') ST) with 
+    | @STnil _ => fun f => 
+      (1, f)
+    | STcons A SA ST' => admit _
+      (* let 'existT _ (gT, fT') (HSg, HSf) := split_summablety_after n' ST' in 
+      existT _ (A -> gT, fT') (STcons A SA HSg, HSf) *)
+    end
+  end.
+
+Goal True.
+
+pose split_sum_after as f.
+unfold split_sum_after in f.
+cbn in f.
 
 
 Lemma  *)

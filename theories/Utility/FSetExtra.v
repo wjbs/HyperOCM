@@ -117,8 +117,8 @@ Ltac2 inter : ('a, 'b) t -> ('a, 'b) t -> ('a, 'b) t :=
 
 Ltac2 diff : ('a, 'b) t -> ('a, 'b) t -> ('a, 'b) t :=
   fun (tb, m) (_, m') => 
-  (tb, FMap.fold (fun a s_b m_acc => 
-    FMap.update (FSet.diff s_b) a m_acc) m m').
+  (tb, FMap.fold (fun a s_b' m_acc => 
+    FMap.update (fun s_b => FSet.diff s_b s_b') a m_acc) m' m).
 
 Ltac2 remove_empty : ('a, 'b) t -> ('a, 'b) t :=
   fun (t, m) => 
@@ -333,8 +333,8 @@ Ltac2 inter : ('a, 'b, 'c) t -> ('a, 'b, 'c) t -> ('a, 'b, 'c) t :=
 
 Ltac2 diff : ('a, 'b, 'c) t -> ('a, 'b, 'c) t -> ('a, 'b, 'c) t :=
   fun (tb, m) (_, m') => 
-  (tb, FMap2.fold (fun a b s_c m_acc => 
-    FMap2.update (FSet.diff s_c) a b m_acc) m m').
+  (tb, FMap2.fold (fun a b s_c' m_acc => 
+    FMap2.update (fun s_c => FSet.diff s_c s_c') a b m_acc) m' m).
 
 Ltac2 remove_empty : ('a, 'b, 'c) t -> ('a, 'b, 'c) t :=
   fun (t, m) => 

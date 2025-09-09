@@ -6,6 +6,7 @@ META.hyperocm
 -I .
 
 -R _build/default/theories HyperOCM
+-R _build/default/examples Examples
 
 src/hypercaml_interface.ml
 src/hypercaml_interface.mli

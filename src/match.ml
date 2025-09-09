@@ -82,6 +82,7 @@ let try_add_vertex domain_vertex codomain_vertex m =
         None
     else
     (* Ensure non-boundary vertices in domain are not mapped to boundary vertices in codomain *)
+    (* TODO: Do we want to add a check here that if the domain and codomain are both boundary, the values are equal? *)
     if Graph.is_boundary m.codomain codomain_vertex && not (Graph.is_boundary m.domain domain_vertex) then (
       match_log "Vertex failed: codomain vertex is boundary but domain vertex is not.";
       None

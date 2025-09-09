@@ -425,6 +425,7 @@ Ltac2 check_summable_ty (ty : constr) (summable : constr) : bool :=
 
 
 
+Require Import TensorExprToGraph.
 (*
 Module Testing.
 
@@ -434,7 +435,7 @@ Parameter (SA : Summable A).
 Parameter (B : Type).
 Parameter (SB : Summable B).
 
-(* Convertible non-semantically-equal type *)
+(* Convertible non-syntactically-equal type *)
 Definition C := A.
 Definition SC : Summable C := SA.
 
@@ -475,19 +476,87 @@ Ltac2 base_ctx () : Context := {
 
 
 
-
+Import TensorExprNotation.
 
 
 Ltac2 testexpr () := @faaa _[a : A, a' : A]^[a : A] * 
   @faab _[a : A, a' : A]^[b : B] * @fbba _[]^[b' : B, b'' : B, a : A].
+
+Ltac2 testexpr' () := ∑ a : A , @faaa _[a : A, a' : A]^[a : A] * 
+  @faab _[a : A, a' : A]^[b : B] * @fbba _[]^[b' : B, b'' : B, a : A].
+
+
+Ltac2 testexpr_match () := ∑ a : A , @faaa _[a : A, a' : A]^[a : A] * 
+  @faab _[a : A, a' : A]^[b : B] * @fbba _[]^[b' : B, b'' : B, a : A]
+  * ∑ b : B, @faab _[a : A, a' : A]^[b : B].
+
+Import Printing PrintingExtra PpExtra HypercamlInterface.
+
+
+(* FIXME: Move *)
+Ltac2 print_map2 (pr_k1 : 'a -> message) (pr_k2 : 'b -> message) 
+  (pr_v : 'c -> message) : ('a, 'b, 'c) FMap2.t -> message := 
+  fun m => 
+  str "{" ++ 
+  prlist_with_sep pr_semicolon (fun (k1, k2, v) => 
+    pr_k1 k1 ++ pr_comma() ++ pr_k2 k2 ++ str " : " ++ pr_v v
+  ) (FMap2.bindings m)
+  ++ str "}".
+Ltac2 print_set2' (pr_ab : 'a * 'b -> message) :
+  ('a, 'b) FSet2.t -> message := 
+  fun m => 
+  str "{" ++ 
+  prlist_with_sep pr_semicolon pr_ab (FSet2.elements m)
+  ++ str "}".
+Ltac2 print_set2 (pr_a : 'a -> message) (pr_b : 'b -> message) : 
+  ('a, 'b) FSet2.t -> message := 
+  print_set2' (fun (a, b) => 
+    pr_a a ++ pr_comma() ++ pr_b b
+  ).
+Ltac2 print_typedvar : TypedVar -> message :=
+  fun (ty, var) => surround (str var ++ spc() ++ pr_colon() ++ str ty).
+
+Ltac2 Eval
+let (te1, in1, out1) := (tensorlist_of_tensorexpr (testexpr()), [("A", "a");("A", "a'")], 
+  [("B", "b"); ("B", "b'"); ("B", "b''")]) in 
+let (te2, in2, out2) := (tensorlist_of_tensorexpr (testexpr_match()), [("A", "a'")], 
+  [("B", "b"); ("B", "b'"); ("B", "b''")]) in 
+let (g, svmap, semap) := tensor_list_to_hypergraph te1 in1 out1 in 
+let (h, tvmap, temap) := tensor_list_to_hypergraph te2 in2 out2 in 
+print (pr_tensorlist te1 ++ spc() ++ str "==>" ++ spc() ++ Graph.print_nice g);
+print (pr_tensorlist te2 ++ spc() ++ str "==>" ++ spc() ++ Graph.print_nice h);
+let m := List.hd (Match.seq_to_list (Match.match_graph g h)) in
+print (Match.print_nice m);
+print (str "Source data:" ++ brk 2 2 ++ print_map2 str str int svmap 
+  ++ pr_comma() ++ print_map int int semap);
+print (str "Target data:" ++ brk 2 2 ++ print_map2 str str int tvmap 
+  ++ pr_comma() ++ print_map int int temap);
+print (str "Match data:" ++ brk 2 2 ++ 
+  print_map int int (Match.vertex_map m)
+  ++ pr_comma() ++ print_map int int (Match.edge_map m));
+print (str "Match images:" ++ brk 2 2 ++ 
+  print_set int (Match.vertex_image m)
+  ++ pr_comma() ++ print_set int (Match.edge_image m));
+
+let tlm := tensorlist_match_of_graph_match te1 svmap te2 tvmap temap m in 
+if tensorlist_match_correct tlm then 
+  print (pr_tensorlistmatch tlm)
+else
+  print (str "ERROR: incorrect match:" ++ spc() ++ pr_tensorlistmatch tlm).
+
 
 Ltac2 Eval make_tensorexpr (base_ctx()) (testexpr()).
 
 Ltac2 Eval parse_tensorexpr_restrictive (base_ctx()) 
   (make_tensorexpr (base_ctx()) (testexpr())).
 
-Ltac2 testexpr' () := ∑ a : A , @faaa _[a : A, a' : A]^[a : A] * 
-  @faab _[a : A, a' : A]^[b : B] * @fbba _[]^[b' : B, b'' : B, a : A].
+Ltac2 Eval Message.print (Printing.pr_tensorexpr (Option.get (parse_tensorexpr_restrictive (base_ctx()) 
+  (make_tensorexpr (base_ctx()) (testexpr()))))).
+
+Ltac2 Eval tensorexpr_semantically_equal (testexpr())
+  (Option.get (parse_tensorexpr_restrictive (base_ctx()) 
+  (make_tensorexpr (base_ctx()) (testexpr())))).
+
 
 Ltac2 Eval make_tensorexpr (base_ctx()) (testexpr'()).
 
@@ -547,7 +616,11 @@ match goal with
 pose
   (swap_summable_with_nths_after_STPerm ([(2, 0); (1, 0); (0, 0)]) T) as H
 end.
-simpl in H.
+let TH := type of H in 
+let TH' := eval simpl in TH in 
+rewrite <- (sum_STPerm _ _ (H : TH'));
+simpl.
+simpl in H;
 rewrite <- (sum_STPerm _ _ H).
 simpl.
 

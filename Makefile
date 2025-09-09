@@ -13,4 +13,7 @@ uninstall:
 hooks:
 	@git config core.hooksPath .hooks
 
+examples:
+	@dune build examples
+
 .PHONY: all clean install uninstall doc
